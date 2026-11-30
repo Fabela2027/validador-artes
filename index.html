@@ -238,6 +238,7 @@ details ul{margin:4px 0 0;padding-left:16px;font-size:.8rem;color:var(--muted)}
       <div class="row"><div><div class="eyebrow">Paso 3</div><h2>Entregas por proveedor</h2></div><div class="spacer"></div>
         <label class="row outfmt" style="gap:6px;font-size:.88rem">Entregar en <select class="outFmt"><option value="auto">Lo que pida el plan</option><option value="JPG">JPG</option><option value="MP4">MP4</option></select></label>
         <button type="button" id="genAll" hidden></button>
+        <button type="button" class="primary" id="zipAll" hidden>Descargar todos en una carpeta</button>
         <label class="row" style="gap:6px;font-size:.88rem"><input type="checkbox" id="inclWarn" checked> Incluir los que dicen “Revisar”</label></div>
       <div class="row" style="gap:8px 12px;margin:6px 0 4px;flex-wrap:wrap"><label class="row" style="gap:8px;font-size:.88rem">Nombre de los archivos en el ZIP: <input id="campNombre" type="text" style="min-width:220px" placeholder="Nombre de la campaña"></label><span class="hint" id="campEj" style="margin:0"></span></div>
       <p class="hint">Cada ZIP lleva los artes de ese proveedor en una carpeta por soporte, más una lista con lo que contiene. Súbelo a tu OneDrive, Drive o WeTransfer y manda el link. Los que no cumplen no se incluyen.</p>
@@ -1500,6 +1501,7 @@ const safeName = t => String(t).replace(/×/g, "x").replace(/[\\/:*?"<>|]+/g, "-
 function renderEntregas() {
   const box = $("#entregas"), t = $("#entTable");
   const { groups, fuera } = entregas();
+  { const n = [...groups.values()].reduce((a, x) => a + x.length, 0); const zb = $("#zipAll"); zb.hidden = !n; if (!zb.disabled) zb.textContent = `Descargar todos en una carpeta (${n})`; }
   box.hidden = !S.files.length; t.replaceChildren();
   // Con plan: medidas de cada media owner que todavía no tienen arte para entregar, y por qué
   const faltan = new Map();
@@ -1556,21 +1558,30 @@ async function zipProveedor(p, arr, btn) {
     const dl = window.claude && window.claude.use ? await window.claude.use("downloads") : null;
     const JSZip = await jszip(); const z = new JSZip(); const used = new Set();
     const fecha = new Date().toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" });
-    const lista = [`Artes para ${p}`, `Fecha: ${fecha}`, ""];
-    for (const { e, r } of arr) {
-      const base = artName(p, r.s, e);
-      let path = safeName(r.s.nombre) + "/" + base;
-      for (let k = 2; used.has(path); k++) path = safeName(r.s.nombre) + "/" + base.replace(/(\.[^.]+)?$/, `_${k}$1`);
+    const todos = p === null;
+    const lista = [todos ? `Todos los artes${campName() ? " de " + campName() : ""}` : `Artes para ${p}`, `Fecha: ${fecha}`, ""];
+    // Por proveedor: una carpeta por medida. Todos: una sola carpeta con todos los artes juntos.
+    const items = todos ? [...entregas().groups].flatMap(([prov, a]) => a.map(x => ({ ...x, prov }))) : arr.map(x => ({ ...x, prov: p }));
+    if (!items.length) throw new Error("No hay artes listos para entregar.");
+    const dirTodos = safeName("Artes " + (campName() || (S.plan && S.plan.nombre) || "campaña"));
+    for (const { e, r, prov } of items) {
+      let base = artName(prov, r.s, e);
+      if (todos && !campName()) base = safeName(`${prov}_${e.file.name}`);
+      const dir = todos ? dirTodos : safeName(r.s.nombre);
+      let path = dir + "/" + base;
+      for (let k = 2; used.has(path); k++) path = dir + "/" + base.replace(/(\.[^.]+)?$/, `_${k}$1`);
       used.add(path); z.file(path, e.file, { binary: true });
-      lista.push(`• ${path}`, `   Soporte: ${r.s.nombre} — ${r.expected}`, `   Archivo: ${r.detected}${r.v === "warn" ? "  (con observaciones)" : ""}`);
+      if (todos) lista.push(`• ${path}`, `   Proveedor: ${prov}`); else
+      lista.push(`• ${path}`);
+      lista.push(`   Soporte: ${r.s.nombre} — ${r.expected}`, `   Archivo: ${r.detected}${r.v === "warn" ? "  (con observaciones)" : ""}`);
       if (e.adaptado) lista.push(`   Nota: ${e.adaptado}`);
       { const dv = fileDims(e), W = +r.s.ancho, H = +r.s.alto; if (e.kind === "video" && r.s.tipo === "digital" && evenMatch(dv, { W, H })) lista.push(`   Nota: el video mide ${dv.w} x ${dv.h} px, 1 px más que ${W} x ${H}, porque el MP4 estándar (H.264) no admite medidas impares.`); }
       if (r.s.plan) for (const u of [r.s, ...(r.mas || [])].flatMap(x => x.ubicaciones || [])) lista.push(`   Ubicación: ${[u.ubi, u.venue, u.ciudad].filter(Boolean).join(" · ")}`);
     }
-    z.file("LISTA DE ARTES.txt", lista.join("\r\n"));
+    z.file(todos ? dirTodos + "/LISTA DE ARTES.txt" : "LISTA DE ARTES.txt", lista.join("\r\n"));
     const blob = await z.generateAsync({ type: "blob", compression: "STORE" });
     btn.textContent = "Guardando…";
-    const fname = `Artes ${safeName(p)}.zip`;
+    const fname = todos ? dirTodos + ".zip" : `Artes ${safeName(p)}.zip`;
     if (dl) await dl.save({ filename: fname, data: blob });
     else { const a = el("a", { href: URL.createObjectURL(blob), download: fname }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
     toast("ZIP guardado");
@@ -1692,6 +1703,7 @@ $("#pickDir").onclick = () => $("#dirIn").click();
 $("#dirIn").onchange = ev => { addFiles([...ev.target.files]); ev.target.value = ""; };
 $("#genAll").onclick = ev => generateAll(ev.currentTarget);
 $("#inclWarn").onchange = () => renderEntregas();
+$("#zipAll").onclick = ev => zipProveedor(null, null, ev.currentTarget);
 $("#campNombre").oninput = () => campEj();
 function campEj() { const c = campName(); $("#campEj").textContent = c ? `Ej.: ${safeName(c + "_GLOBAL_1152x675")}.jpg · Bórralo para dejar los nombres originales.` : "Se dejan los nombres originales de los artes."; }
 campEj();
