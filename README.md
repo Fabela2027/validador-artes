@@ -1,7 +1,5 @@
-# Validador de Artes
+# Validador de Artes (se mudó)
 
-Revisa que los artes de una campaña vengan a la medida, resolución y formato que pide cada soporte o media owner.
+El Validador de artes ahora es una sección de la app de Comprobación: <https://beeyondmedia.github.io/comprobacion/#validador> (código en `beeyondmedia/comprobacion`, carpeta `validador/`).
 
-- Abre la página, sube el plan de campaña (Excel) y la carpeta o el ZIP de artes.
-- Los archivos se revisan en tu navegador; no se suben a ningún servidor.
-- El catálogo de soportes del equipo está en `soportes.json`. Para actualizarlo, edítalo en la app, usa "Descargar catálogo" y reemplaza este archivo en el repositorio.
+Esta página solo redirige allá. La versión anterior está en el historial de este repositorio.
